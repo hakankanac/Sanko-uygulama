@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="only light">
+<title>Anahtar Testi</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#ECEAE5;color:#16202C;margin:0;padding:16px;max-width:640px;margin-inline:auto}
+h1{font-size:1.25rem;margin:.2rem 0 .8rem}
+label{display:block;font-weight:700;margin:.8rem 0 .25rem;font-size:.9rem}
+input{width:100%;box-sizing:border-box;padding:.6rem .7rem;font-size:1rem;border:1px solid #9aa5b1;border-radius:8px}
+button{margin:.8rem .5rem 0 0;padding:.65rem 1rem;font-size:1rem;font-weight:700;border:0;border-radius:999px;background:#0E5E6F;color:#fff;cursor:pointer}
+button.ikinci{background:#fff;color:#0E5E6F;border:2px solid #0E5E6F}
+#sonuc{margin-top:1rem;display:grid;gap:.5rem}
+.s{padding:.6rem .8rem;border-radius:8px;border-left:6px solid #999;background:#fff;font-size:.95rem;line-height:1.4}
+.ok{border-color:#1b7f4b}.hata{border-color:#b3261e;background:#fdecea}.uyari{border-color:#c77700;background:#fff4e0}
+small{color:#5b6773}
+</style>
+</head>
+<body>
+<h1>GitHub anahtarı testi</h1>
+<small>Anahtar yalnızca bu sayfada, tarayıcınızdan doğrudan GitHub'a gönderilir. Hiçbir yere kaydedilmez.</small>
+<label for="repo">Depo</label>
+<input id="repo" value="hakankanac/sanko-is-takip" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="tok">Yazma anahtarı (github_pat_…)</label>
+<input id="tok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_...">
+<button id="oku">1) Okuma testi</button>
+<button id="yaz" class="ikinci">2) Yazma testi</button>
+<div id="sonuc"></div>
+<script>
+const $=id=>document.getElementById(id);
+const sonuc=$('sonuc');
+function ekle(t,c){ const d=document.createElement('div'); d.className='s '+(c||''); d.textContent=t; sonuc.append(d); }
+function temizle(){ sonuc.innerHTML=''; }
+function bilgi(){ const repo=$('repo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\/$/,''), tok=$('tok').value.trim();
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo)){ ekle('Depo adını “kullanici/depo” biçiminde yazın.','hata'); return null; }
+  if(!tok){ ekle('Anahtarı yazın.','hata'); return null; }
+  if(!/^github_pat_[A-Za-z0-9_]+$/.test(tok)) ekle('Dikkat: anahtar “github_pat_” ile başlamıyor ya da içinde boşluk/yanlış karakter var. Baştan sona kopyaladığınızdan emin olun.','uyari');
+  return {repo,tok}; }
+const baslik=t=>({'Authorization':'Bearer '+t,'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
+async function g(url,t,opt={}){ try{ return await fetch(url,Object.assign({headers:baslik(t),cache:'no-store'},opt)); }catch(e){ ekle('Bağlantı kurulamadı: internetinizi ya da reklam/izleme engelleyicinizi kontrol edin.','hata'); return null; } }
+function acikla(r,ne){
+  if(r.status===401) return ['Anahtar GEÇERSİZ, silinmiş ya da SÜRESİ DOLMUŞ (401). GitHub → Settings → Developer settings → Fine-grained tokens bölümünde anahtarın yanında “Expired” yazıyor mu bakın. Yeni anahtar oluşturun ve süre için “No expiration” ya da uzun bir süre seçin.','hata'];
+  if(r.status===403) return ['Anahtar geçerli ama “'+ne+'” izni YOK (403). Anahtarın ayarında Repository permissions → Contents → “Read and write” seçili olmalı.','hata'];
+  if(r.status===404) return ['Bulunamadı (404): ya depo adı yanlış ya da anahtar bu depoya yetkili DEĞİL. Anahtarın ayarında Repository access → Only select repositories listesinde “sanko-is-takip” seçili olmalı (Sanko-uygulama değil).','hata'];
+  return ['GitHub beklenmeyen yanıt verdi: '+r.status,'uyari'];
+}
+async function okuma(b){
+  let r=await g('https://api.github.com/repos/'+b.repo,b.tok); if(!r) return false;
+  if(r.status!==200){ const [t,c]=acikla(r,'Metadata'); ekle('Depoya erişim: '+t,c); return false; }
+  const j=await r.json(); ekle('Depoya erişim var: '+j.full_name+(j.private?' (özel)':' (HERKESE AÇIK — özel yapmanız önerilir)'),j.private?'ok':'uyari');
+  r=await g('https://api.github.com/repos/'+b.repo+'/contents/is-takip-veri.json',b.tok); if(!r) return false;
+  if(r.status===200){ try{ const d=await r.json(); const v=JSON.parse(decodeURIComponent(escape(atob(d.content.replace(/\s/g,''))))); ekle('Veri dosyası okundu: '+((v.jobs||[]).length)+' iş.','ok'); }catch(e){ ekle('Veri dosyası okundu.','ok'); } return true; }
+  if(r.status===404){ ekle('Depoya erişim tamam ama is-takip-veri.json dosyası yok (ilk eşitleme oluşturur).','uyari'); return true; }
+  const [t,c]=acikla(r,'Contents'); ekle('Veri dosyası: '+t,c); return false;
+}
+$('oku').onclick=async()=>{ temizle(); const b=bilgi(); if(!b) return; const ok=await okuma(b); if(ok) ekle('OKUMA TAMAM. Şimdi 2) Yazma testini deneyin.','ok'); };
+$('yaz').onclick=async()=>{
+  temizle(); const b=bilgi(); if(!b) return; if(!(await okuma(b))) return;
+  const yol='.yazma-testi.txt', url='https://api.github.com/repos/'+b.repo+'/contents/'+yol;
+  const gövde=JSON.stringify({message:'anahtar yazma testi',content:btoa('test '+new Date().toISOString())});
+  let r=await g(url,b.tok,{method:'PUT',headers:Object.assign(baslik(b.tok),{'Content-Type':'application/json'}),body:gövde}); if(!r) return;
+  if(r.status===200||r.status===201){
+    const d=await r.json(); ekle('YAZMA İZNİ VAR: geçici test dosyası oluşturuldu.','ok');
+    const sil=await g(url,b.tok,{method:'DELETE',headers:Object.assign(baslik(b.tok),{'Content-Type':'application/json'}),body:JSON.stringify({message:'test dosyası siliniyor',sha:d.content.sha})});
+    ekle(sil&&sil.status===200?'Test dosyası silindi. ANAHTAR TAMAM: uygulamada eşitleme çalışmalı.':'Test dosyası silinemedi; depoda “.yazma-testi.txt” varsa elle silebilirsiniz.', sil&&sil.status===200?'ok':'uyari');
+    return;
+  }
+  const [t,c]=acikla(r,'Contents: Read and write'); ekle('Yazma testi: '+t,c);
+};
+</script>
+</body>
+</html>
